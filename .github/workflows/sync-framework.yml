@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build-and-release:
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       UPSTREAM_REPO: "Xbodwf/ADOKTL"
       UPSTREAM_RELEASES_URL: "https://github.com/Xbodwf/ADOKTL/releases"
