@@ -70,6 +70,19 @@ jobs:
           ref: ${{ needs.detect.outputs.upstream_commit }}
           path: upstream
 
+      - name: Apply iOS overlays
+        run: |
+          set -euo pipefail
+          for module in core render ui; do
+            src="overlays/${module}-iosMain"
+            dst="upstream/${module}/src/iosMain"
+            if [ -d "$src" ]; then
+              mkdir -p "$dst"
+              cp -R "$src/." "$dst/"
+            fi
+          done
+          find upstream/core/src/iosMain -type f | sort
+
       - name: Prepare KMP iosArm64 framework build
         run: |
           python3 - <<'PY'
