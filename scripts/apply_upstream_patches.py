@@ -348,6 +348,26 @@ def run_ui_common_kmp_compat(upstream_dir: pathlib.Path, patch: Dict) -> None:
             print(f"[{patch['id']}] patched {kt.relative_to(upstream_dir)}")
 
 
+
+def _ensure_gradle_jvmargs(upstream_dir: pathlib.Path) -> None:
+    target = upstream_dir / "gradle.properties"
+    desired = "-Xmx5g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC"
+    if target.is_file():
+        lines = target.read_text(encoding="utf-8").splitlines()
+    else:
+        lines = []
+    replaced = False
+    out = []
+    for line in lines:
+        if line.strip().startswith("org.gradle.jvmargs="):
+            out.append(f"org.gradle.jvmargs={desired}")
+            replaced = True
+        else:
+            out.append(line)
+    if not replaced:
+        out.append(f"org.gradle.jvmargs={desired}")
+    target.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Apply matched upstream patches with tag/version range guards.")
     parser.add_argument("--upstream", required=True, help="Path to upstream checkout directory")
@@ -367,6 +387,7 @@ def main() -> int:
         return 1
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    _ensure_gradle_jvmargs(upstream_dir)
     ref_label = detect_upstream_version(upstream_dir, args.upstream_ref)
     print(f"Upstream ref: {ref_label or '<unknown>'}")
 
