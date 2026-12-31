@@ -339,6 +339,10 @@ def run_ui_common_kmp_compat(upstream_dir: pathlib.Path, patch: Dict) -> None:
         text = re.sub(r"catch\s*\([^)]*InterruptedException[^)]*\)\s*\{[^}]*\}", "", text)
         text = _strip_thread_calls(text)
         text = re.sub(r"(\S+)\.groups\[(\d+)\](?!\s*!=\s*null)", r"(\1.groups[\2] != null)", text)
+        # Fix AtomicBoolean.get() after AtomicBoolean -> Boolean rewrite
+        text = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.get\(\)", r"\1", text)
+        # Fix StringBuilder.set(index, value) -> sb[index] = value for KMP
+        text = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.set\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)", r"\1[\2] = \3", text)
 
 
         if text != orig:
