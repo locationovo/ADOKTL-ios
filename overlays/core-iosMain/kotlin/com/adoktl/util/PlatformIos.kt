@@ -12,6 +12,7 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSURLSession
 import platform.Foundation.NSURLSessionConfiguration
 import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.create
 import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.dispatch_semaphore_create
 import platform.darwin.dispatch_semaphore_signal
@@ -19,6 +20,7 @@ import platform.darwin.dispatch_semaphore_wait
 import platform.darwin.dispatch_time
 import kotlin.system.getTimeMillis
 
+@Suppress("DEPRECATION")
 actual fun currentTimeMillis(): Long = getTimeMillis()
 
 @OptIn(ExperimentalForeignApi::class)
@@ -27,20 +29,24 @@ actual fun httpGetText(url: String, headers: Map<String, String>): String {
     val config = NSURLSessionConfiguration.ephemeralSessionConfiguration()
     val session = NSURLSession.sessionWithConfiguration(config)
     val request = NSMutableURLRequest.requestWithURL(nsUrl)
-    request.HTTPMethod = "GET"
+
     for ((k, v) in headers) {
         request.setValue(v, forHTTPHeaderField = k)
     }
 
     var result = ""
     val sem = dispatch_semaphore_create(0L)
-    session.dataTaskWithRequest(request) { data, _, _ ->
-        if (data != null) {
-            val text = NSString.create(data = data, encoding = NSUTF8StringEncoding) as String?
-            if (text != null) result = text
+    val task = session.dataTaskWithRequest(
+        request,
+        completionHandler = { data, _, _ ->
+            if (data != null) {
+                val text = NSString.create(data = data, encoding = NSUTF8StringEncoding) as String?
+                if (text != null) result = text
+            }
+            dispatch_semaphore_signal(sem)
         }
-        dispatch_semaphore_signal(sem)
-    }.resume()
+    )
+    task.resume()
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 30_000_000_000L))
     session.invalidateAndCancel()
     return result

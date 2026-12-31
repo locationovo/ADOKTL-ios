@@ -7,6 +7,7 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.concurrent.AtomicInt
@@ -15,6 +16,7 @@ import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.create
 import platform.posix.memcpy
 
 actual object ResourcePackManager {
@@ -148,6 +150,7 @@ private fun countFiles(root: String, subdir: String): Int {
     return n
 }
 
+@OptIn(ExperimentalForeignApi::class)
 private fun discoverLanguages(root: String): List<String> {
     val fm = NSFileManager.defaultManager
     val i18nPath = "$root/i18n"
