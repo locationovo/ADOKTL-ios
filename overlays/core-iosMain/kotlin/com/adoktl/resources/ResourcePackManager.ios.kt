@@ -43,6 +43,7 @@ actual object ResourcePackManager {
         return data.toByteArray()
     }
 
+    @OptIn(ExperimentalForeignApi::class)
     actual fun readTextAsset(relativePath: String): String? {
         val root = resourceRoot() ?: return null
         return NSString.create(
