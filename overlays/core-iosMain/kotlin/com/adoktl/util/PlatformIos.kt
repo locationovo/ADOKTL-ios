@@ -4,8 +4,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlin.native.concurrent.AtomicInt
-import platform.Foundation.NSDate
+import kotlin.concurrent.AtomicInt
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSString
@@ -18,9 +17,9 @@ import platform.darwin.dispatch_semaphore_create
 import platform.darwin.dispatch_semaphore_signal
 import platform.darwin.dispatch_semaphore_wait
 import platform.darwin.dispatch_time
+import kotlin.system.getTimeMillis
 
-actual fun currentTimeMillis(): Long =
-    (NSDate().timeIntervalSince1970 * 1000.0).toLong()
+actual fun currentTimeMillis(): Long = getTimeMillis()
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun httpGetText(url: String, headers: Map<String, String>): String {
@@ -35,13 +34,13 @@ actual fun httpGetText(url: String, headers: Map<String, String>): String {
 
     var result = ""
     val sem = dispatch_semaphore_create(0L)
-    session.dataTaskWithRequest(request, completionHandler = { data, _, _ ->
+    session.dataTaskWithRequest(request) { data, _, _ ->
         if (data != null) {
-            val text = NSString.create(data = data, encoding = NSUTF8StringEncoding)
-            if (text != null) result = text.toString()
+            val text = NSString.create(data = data, encoding = NSUTF8StringEncoding) as String?
+            if (text != null) result = text
         }
         dispatch_semaphore_signal(sem)
-    }).resume()
+    }.resume()
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 30_000_000_000L))
     session.invalidateAndCancel()
     return result

@@ -1,7 +1,7 @@
 package com.adoktl.resources
 
+import kotlinx.cinterop.BooleanVar
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.ObjCBoolVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
@@ -9,7 +9,7 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.native.concurrent.AtomicInt
+import kotlin.concurrent.AtomicInt
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
@@ -37,18 +37,17 @@ actual object ResourcePackManager {
 
     actual fun openAssetBytes(relativePath: String): ByteArray? {
         val root = resourceRoot() ?: return null
-        val data = NSData.dataWithContentsOfFile("$root/$relativePath") ?: return null
+        val data = NSFileManager.defaultManager.contentsAtPath("$root/$relativePath") ?: return null
         return data.toByteArray()
     }
 
     actual fun readTextAsset(relativePath: String): String? {
         val root = resourceRoot() ?: return null
-        val ns = NSString.stringWithContentsOfFile(
-            "$root/$relativePath",
+        return NSString.create(
+            contentsOfFile = "$root/$relativePath",
             encoding = NSUTF8StringEncoding,
             error = null
-        )
-        return ns?.toString()
+        ) as String?
     }
 
     actual fun listRelativeFiles(prefix: String): List<String> {
@@ -89,7 +88,7 @@ private fun resourceRoot(): String? = NSBundle.mainBundle.resourcePath
 
 @OptIn(ExperimentalForeignApi::class)
 private fun dirExists(fm: NSFileManager, path: String): Boolean = memScoped {
-    val isDir = alloc<ObjCBoolVar>()
+    val isDir = alloc<BooleanVar>()
     fm.fileExistsAtPath(path, isDirectory = isDir.ptr) && isDir.value
 }
 
