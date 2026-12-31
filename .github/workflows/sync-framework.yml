@@ -6,36 +6,41 @@ on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: "Upstream commit hash or branch"
+        description: "Upstream commit hash or branch (leave empty = latest)"
         required: false
         default: ""
 
 permissions:
   contents: write
 
+env:
+  UPSTREAM_REPO: "Xbodwf/ADOKTL"
+  UPSTREAM_RELEASES_URL: "https://github.com/Xbodwf/ADOKTL/releases"
+  FW_NAME: "ADOKTL"
+  KOTLIN_TARGET: "iosArm64"
+  CONFIG: "Release"
+
 jobs:
-  build-and-release:
-    runs-on: macos-15
-    env:
-      UPSTREAM_REPO: "Xbodwf/ADOKTL"
-      UPSTREAM_RELEASES_URL: "https://github.com/Xbodwf/ADOKTL/releases"
-      FW_NAME: "ADOKTL"
-      KOTLIN_TARGET: "iosArm64"
-      CONFIG: "Release"
-
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      upstream_commit: ${{ steps.meta.outputs.upstream_commit }}
+      short_hash: ${{ steps.meta.outputs.short_hash }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      skip: ${{ steps.meta.outputs.skip }}
     steps:
-      - name: Checkout downstream repository
-        uses: actions/checkout@v4
-
       - name: Resolve upstream commit
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ -n "${{ inputs.upstream_ref }}" ]; then
-            UPSTREAM_COMMIT="$(gh api "repos/${UPSTREAM_REPO}/commits/${{ inputs.upstream_ref }}" --jq '.sha')"
+          REF="${{ github.event.inputs.upstream_ref || '' }}"
+          if [ -n "${REF}" ]; then
+            echo "::notice::Requested ref: ${REF}"
+            UPSTREAM_COMMIT="$(gh api "repos/${UPSTREAM_REPO}/commits/${REF}" --jq '.sha')"
           else
+            echo "::notice::No ref provided; resolving latest commit on default branch"
             UPSTREAM_COMMIT="$(gh api "repos/${UPSTREAM_REPO}/commits" --jq '.[0].sha')"
           fi
           SHORT_HASH="${UPSTREAM_COMMIT:0:7}"
@@ -44,21 +49,28 @@ jobs:
           echo "short_hash=${SHORT_HASH}" >> "${GITHUB_OUTPUT}"
           echo "tag_name=${TAG_NAME}" >> "${GITHUB_OUTPUT}"
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
-            echo "already_exists=true" >> "${GITHUB_OUTPUT}"
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            echo "::notice::Release ${TAG_NAME} already exists; build job will be skipped."
           else
-            echo "already_exists=false" >> "${GITHUB_OUTPUT}"
+            echo "skip=false" >> "${GITHUB_OUTPUT}"
           fi
 
+  build-and-release:
+    needs: detect
+    if: needs.detect.outputs.skip == 'false'
+    runs-on: macos-15
+    steps:
+      - name: Checkout downstream repository
+        uses: actions/checkout@v4
+
       - name: Checkout upstream
-        if: steps.meta.outputs.already_exists != 'true'
         uses: actions/checkout@v4
         with:
           repository: ${{ env.UPSTREAM_REPO }}
-          ref: ${{ steps.meta.outputs.upstream_commit }}
+          ref: ${{ needs.detect.outputs.upstream_commit }}
           path: upstream
 
       - name: Prepare KMP iosArm64 framework build
-        if: steps.meta.outputs.already_exists != 'true'
         run: |
           python3 - <<'PY'
           import pathlib
@@ -104,22 +116,7 @@ jobs:
                   core_gradle.write_text(ctext + fw_snippet, encoding="utf-8")
           PY
 
-      - name: Apply iOS overlays
-        if: steps.meta.outputs.already_exists != 'true'
-        run: |
-          set -euo pipefail
-          for module in core render ui; do
-            src="overlays/${module}-iosMain"
-            dst="upstream/${module}/src/iosMain"
-            if [ -d "$src" ]; then
-              mkdir -p "$dst"
-              cp -R "$src/." "$dst/"
-            fi
-          done
-          find upstream/core/src/iosMain -type f | sort
-
       - name: Build iosArm64 framework
-        if: steps.meta.outputs.already_exists != 'true'
         run: |
           set -euo pipefail
           cd upstream
@@ -127,7 +124,6 @@ jobs:
           ./gradlew :core:linkReleaseFrameworkIosArm64 --no-daemon
 
       - name: Package release artifacts
-        if: steps.meta.outputs.already_exists != 'true'
         run: |
           set -euo pipefail
           mkdir -p dist/stage
@@ -136,19 +132,39 @@ jobs:
           cp -R "${FW_SRC}" "dist/stage/"
           if [ -f "upstream/LICENSE" ]; then cp "upstream/LICENSE" "dist/stage/LICENSE"; fi
           if [ -d "upstream/LICENSES" ]; then cp -R "upstream/LICENSES" "dist/stage/LICENSES"; fi
-          printf 'Upstream Releases: %s\nUpstream Commit: %s\nTarget: %s (%s)\nLicense: LGPL-3.0\n'             "${UPSTREAM_RELEASES_URL}"             "${{ steps.meta.outputs.upstream_commit }}"             "${KOTLIN_TARGET}"             "${CONFIG}"             > "dist/stage/upstream-info.txt"
+          printf 'Upstream Releases: %s\nUpstream Commit: %s\nTarget: %s (%s)\nLicense: see LICENSE\n' \
+            "${UPSTREAM_RELEASES_URL}" \
+            "${{ needs.detect.outputs.upstream_commit }}" \
+            "${KOTLIN_TARGET}" \
+            "${CONFIG}" \
+            > "dist/stage/upstream-info.txt"
           ARCHIVE="dist/${FW_NAME}-${KOTLIN_TARGET}-${CONFIG}.tar.gz"
           tar -czf "${ARCHIVE}" -C "dist/stage" .
           shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256"
           cp "dist/stage/upstream-info.txt" "dist/upstream-info.txt"
 
       - name: Publish release
-        if: steps.meta.outputs.already_exists != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           ARCHIVE="dist/${FW_NAME}-${KOTLIN_TARGET}-${CONFIG}.tar.gz"
           SHA256_VAL="$(awk '{print $1}' "${ARCHIVE}.sha256")"
-          printf '%s\n'             "## Upstream"             "- Releases: ${UPSTREAM_RELEASES_URL}"             "- Commit: \`${{ steps.meta.outputs.upstream_commit }}\`"             "- Target: \`${KOTLIN_TARGET}\` (\`${CONFIG}\`)"             "- License: LGPL-3.0"             ""             "## Artifact"             "- File: \`$(basename "${ARCHIVE}")\`"             "- SHA-256: \`${SHA256_VAL}\`"             > dist/release-notes.md
-          gh release create "${{ steps.meta.outputs.tag_name }}"             "${ARCHIVE}"             "${ARCHIVE}.sha256"             dist/upstream-info.txt             --title "${FW_NAME} ${KOTLIN_TARGET} (${{ steps.meta.outputs.short_hash }})"             --notes-file dist/release-notes.md
+          printf '%s\n' \
+            "## Upstream" \
+            "- Releases: ${UPSTREAM_RELEASES_URL}" \
+            "- Commit: \`${{ needs.detect.outputs.upstream_commit }}\`" \
+            "- Target: \`${KOTLIN_TARGET}\` (\`${CONFIG}\`)" \
+            "- License: see LICENSE" \
+            "" \
+            "## Artifact" \
+            "- File: \`$(basename "${ARCHIVE}")\`" \
+            "- SHA-256: \`${SHA256_VAL}\`" \
+            > dist/release-notes.md
+          gh release create "${{ needs.detect.outputs.tag_name }}" \
+            "${ARCHIVE}" \
+            "${ARCHIVE}.sha256" \
+            dist/upstream-info.txt \
+            --title "${FW_NAME} ${KOTLIN_TARGET} (${{ needs.detect.outputs.short_hash }})" \
+            --notes-file dist/release-notes.md \
+            --latest
