@@ -11,14 +11,20 @@ import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSError
 import platform.Foundation.NSMutableURLRequest
+import platform.Foundation.NSMutableData
+import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSURL
-import platform.Foundation.NSURLResponse
 import platform.Foundation.NSURLSession
 import platform.Foundation.NSURLSessionConfiguration
+import platform.Foundation.NSURLSessionDataDelegateProtocol
+import platform.Foundation.NSURLSessionDataTask
+import platform.Foundation.NSURLSessionTask
 import platform.Foundation.addValue
+import platform.Foundation.appendData
 import platform.Foundation.timeIntervalSince1970
 import platform.darwin.DISPATCH_TIME_NOW
+import platform.darwin.NSObject
 import platform.darwin.dispatch_semaphore_create
 import platform.darwin.dispatch_semaphore_signal
 import platform.darwin.dispatch_semaphore_wait
@@ -32,25 +38,46 @@ actual fun currentTimeMillis(): Long =
 actual fun httpGetText(url: String, headers: Map<String, String>): String {
     val nsUrl = NSURL.URLWithString(url) ?: return ""
     val config = NSURLSessionConfiguration.ephemeralSessionConfiguration()
-    val session = NSURLSession.sessionWithConfiguration(config)
+    val buffer = NSMutableData()
+    var result = ""
+    val sem = dispatch_semaphore_create(0L)
+
+    val delegate = object : NSObject(), NSURLSessionDataDelegateProtocol {
+        override fun URLSession(
+            session: NSURLSession,
+            dataTask: NSURLSessionDataTask,
+            didReceiveData: NSData
+        ) {
+            buffer.appendData(didReceiveData)
+        }
+
+        override fun URLSession(
+            session: NSURLSession,
+            task: NSURLSessionTask,
+            didCompleteWithError: NSError?
+        ) {
+            if (didCompleteWithError == null) {
+                val bytes = buffer.toByteArray()
+                if (bytes.isNotEmpty()) {
+                    result = bytes.decodeToString()
+                }
+            }
+            dispatch_semaphore_signal(sem)
+        }
+    }
+
+    val session = NSURLSession.sessionWithConfiguration(
+        configuration = config,
+        delegate = delegate,
+        delegateQueue = NSOperationQueue.mainQueue
+    )
     val request: NSMutableURLRequest = NSMutableURLRequest.requestWithURL(nsUrl)
 
     for ((k, v) in headers) {
         request.addValue(v, forHTTPHeaderField = k)
     }
 
-    var result = ""
-    val sem = dispatch_semaphore_create(0L)
-    session.dataTaskWithRequest(
-        request,
-        { data: NSData?, _: NSURLResponse?, _: NSError? ->
-            val bytes = data?.toByteArray()
-            if (bytes != null && bytes.isNotEmpty()) {
-                result = bytes.decodeToString()
-            }
-            dispatch_semaphore_signal(sem)
-        }
-    ).resume()
+    session.dataTaskWithRequest(request).resume()
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 30_000_000_000L))
     session.invalidateAndCancel()
     return result
