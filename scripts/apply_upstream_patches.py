@@ -243,99 +243,66 @@ def run_gradle_export_ui_framework(upstream_dir: pathlib.Path, patch: Dict) -> N
 
 
 
+def _skip_balanced(text: str, start: int, open_ch: str, close_ch: str) -> int:
+    n = len(text)
+    if start >= n or text[start] != open_ch:
+        return start
+    depth = 0
+    in_str = None
+    esc = False
+    i = start
+    while i < n:
+        ch = text[i]
+        if esc:
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif in_str:
+            if ch == in_str:
+                in_str = None
+        elif ch in ('"', "'"):
+            in_str = ch * 3 if text[i : i + 3] == ch * 3 else ch
+        elif ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return n
+
+
 def _strip_thread_calls(text: str) -> str:
     import re
     out = []
     i = 0
     n = len(text)
-    thread_kw = re.compile(r"(?:val\s+\w+\s*=\s*)?Thread\s*\(")
+    # Match optional assignment + Thread followed by '(' or '{'
+    thread_kw = re.compile(r"(?:(?:val|var)\s+\w+\s*=\s*)?\bThread\b(?=\s*[({])")
 
     while i < n:
         m = thread_kw.search(text, i)
         if not m:
             out.append(text[i:])
             break
-        out.append(text[i:m.start()])
+        out.append(text[i : m.start()])
+        idx = m.end()
 
-        # Skip balanced (...) of Thread(...)
-        idx = m.end() - 1
-        depth = 0
-        in_str = None
-        esc = False
-        while idx < n:
-            ch = text[idx]
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif in_str:
-                if ch == in_str:
-                    in_str = None
-            elif ch in ('"', "'"):
-                in_str = ch * 3 if text[idx:idx+3] == ch * 3 else ch
-            elif ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-                if depth == 0:
-                    idx += 1
-                    break
-            idx += 1
-
-        # Optional trailing lambda { ... } or .apply { ... } or .start()
         while idx < n and text[idx].isspace():
             idx += 1
-        if idx < n and text[idx] == "{":
-            bdepth = 0
-            in_str = None
-            esc = False
-            while idx < n:
-                ch = text[idx]
-                if esc:
-                    esc = False
-                elif ch == "\\":
-                    esc = True
-                elif in_str:
-                    if ch == in_str:
-                        in_str = None
-                elif ch in ('"', "'"):
-                    in_str = ch * 3 if text[idx:idx+3] == ch * 3 else ch
-                elif ch == "{":
-                    bdepth += 1
-                elif ch == "}":
-                    bdepth -= 1
-                    if bdepth == 0:
-                        idx += 1
-                        break
+        if idx < n and text[idx] == "(":
+            idx = _skip_balanced(text, idx, "(", ")")
+            while idx < n and text[idx].isspace():
                 idx += 1
+            if idx < n and text[idx] == "{":
+                idx = _skip_balanced(text, idx, "{", "}")
+        elif idx < n and text[idx] == "{":
+            idx = _skip_balanced(text, idx, "{", "}")
 
-        # Optional chained .apply { ... } or .start()
         while True:
             tail = re.match(r"\s*\.apply\s*\{", text[idx:])
             if tail:
-                idx += tail.end() - 1
-                bdepth = 0
-                in_str = None
-                esc = False
-                while idx < n:
-                    ch = text[idx]
-                    if esc:
-                        esc = False
-                    elif ch == "\\":
-                        esc = True
-                    elif in_str:
-                        if ch == in_str:
-                            in_str = None
-                    elif ch in ('"', "'"):
-                        in_str = ch * 3 if text[idx:idx+3] == ch * 3 else ch
-                    elif ch == "{":
-                        bdepth += 1
-                    elif ch == "}":
-                        bdepth -= 1
-                        if bdepth == 0:
-                            idx += 1
-                            break
-                    idx += 1
+                idx = _skip_balanced(text, idx + tail.end() - 1, "{", "}")
                 continue
             st = re.match(r"\s*\.start\s*\(\s*\)", text[idx:])
             if st:
@@ -362,8 +329,13 @@ def run_ui_common_kmp_compat(upstream_dir: pathlib.Path, patch: Dict) -> None:
 
         text = re.sub(r"^\s*import\s+(?:java\.|kotlin\.concurrent\.AtomicBoolean).*\n", "", text, flags=re.MULTILINE)
         text = text.replace("java.util.concurrent.atomic.AtomicBoolean", "Boolean")
+        text = re.sub(r"\bAtomicBoolean\s*\(\s*(true|false)\s*\)", r"\1", text)
         text = re.sub(r"\bAtomicBoolean\s*\(", "(", text)
-        text = re.sub(r"try\s*\{\s*Thread\.sleep\([^)]*\)\s*\}\s*catch\s*\([^)]*InterruptedException[^)]*\)\s*\{[^}]*\}", "", text)
+        text = re.sub(
+            r"try\s*\{\s*Thread\.sleep\([^)]*\)\s*\}\s*catch\s*\([^)]*InterruptedException[^)]*\)\s*\{[^}]*\}",
+            "",
+            text,
+        )
         text = re.sub(r"catch\s*\([^)]*InterruptedException[^)]*\)\s*\{[^}]*\}", "", text)
         text = _strip_thread_calls(text)
         text = re.sub(r"(\S+)\.groups\[(\d+)\](?!\s*!=\s*null)", r"(\1.groups[\2] != null)", text)
