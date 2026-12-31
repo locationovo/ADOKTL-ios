@@ -243,14 +243,110 @@ def run_gradle_export_ui_framework(upstream_dir: pathlib.Path, patch: Dict) -> N
 
 
 
-def _replace_thread_blocks(text: str) -> str:
+def _strip_thread_calls(text: str) -> str:
     import re
-    # Replace Thread(...) { ... }.apply { isDaemon = ...; start() } or Thread { ... }.start()
-    pattern = re.compile(
-        r"(?:val\s+\w+\s*=\s*)?Thread\s*\([^)]*\)\s*\{[\s\S]*?\}(?:\s*\.apply\s*\{[\s\S]*?\})?(?:\s*\.start\(\))?",
-        re.MULTILINE,
-    )
-    return pattern.sub("// KMP: JVM Thread removed for Kotlin/Native compatibility", text)
+    out = []
+    i = 0
+    n = len(text)
+    thread_kw = re.compile(r"(?:val\s+\w+\s*=\s*)?Thread\s*\(")
+
+    while i < n:
+        m = thread_kw.search(text, i)
+        if not m:
+            out.append(text[i:])
+            break
+        out.append(text[i:m.start()])
+
+        # Skip balanced (...) of Thread(...)
+        idx = m.end() - 1
+        depth = 0
+        in_str = None
+        esc = False
+        while idx < n:
+            ch = text[idx]
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif in_str:
+                if ch == in_str:
+                    in_str = None
+            elif ch in ('"', "'"):
+                in_str = ch * 3 if text[idx:idx+3] == ch * 3 else ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    idx += 1
+                    break
+            idx += 1
+
+        # Optional trailing lambda { ... } or .apply { ... } or .start()
+        while idx < n and text[idx].isspace():
+            idx += 1
+        if idx < n and text[idx] == "{":
+            bdepth = 0
+            in_str = None
+            esc = False
+            while idx < n:
+                ch = text[idx]
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif in_str:
+                    if ch == in_str:
+                        in_str = None
+                elif ch in ('"', "'"):
+                    in_str = ch * 3 if text[idx:idx+3] == ch * 3 else ch
+                elif ch == "{":
+                    bdepth += 1
+                elif ch == "}":
+                    bdepth -= 1
+                    if bdepth == 0:
+                        idx += 1
+                        break
+                idx += 1
+
+        # Optional chained .apply { ... } or .start()
+        while True:
+            tail = re.match(r"\s*\.apply\s*\{", text[idx:])
+            if tail:
+                idx += tail.end() - 1
+                bdepth = 0
+                in_str = None
+                esc = False
+                while idx < n:
+                    ch = text[idx]
+                    if esc:
+                        esc = False
+                    elif ch == "\\":
+                        esc = True
+                    elif in_str:
+                        if ch == in_str:
+                            in_str = None
+                    elif ch in ('"', "'"):
+                        in_str = ch * 3 if text[idx:idx+3] == ch * 3 else ch
+                    elif ch == "{":
+                        bdepth += 1
+                    elif ch == "}":
+                        bdepth -= 1
+                        if bdepth == 0:
+                            idx += 1
+                            break
+                    idx += 1
+                continue
+            st = re.match(r"\s*\.start\s*\(\s*\)", text[idx:])
+            if st:
+                idx += st.end()
+                continue
+            break
+
+        out.append("/* KMP: stripped JVM Thread */")
+        i = idx
+
+    return "".join(out)
 
 
 def run_ui_common_kmp_compat(upstream_dir: pathlib.Path, patch: Dict) -> None:
@@ -266,12 +362,10 @@ def run_ui_common_kmp_compat(upstream_dir: pathlib.Path, patch: Dict) -> None:
 
         text = re.sub(r"^\s*import\s+(?:java\.|kotlin\.concurrent\.AtomicBoolean).*\n", "", text, flags=re.MULTILINE)
         text = text.replace("java.util.concurrent.atomic.AtomicBoolean", "Boolean")
-        text = text.replace("AtomicBoolean(", "(")
-        text = text.replace(".get()", "")
-        text = text.replace(".set(", " = ")
+        text = re.sub(r"\bAtomicBoolean\s*\(", "(", text)
         text = re.sub(r"try\s*\{\s*Thread\.sleep\([^)]*\)\s*\}\s*catch\s*\([^)]*InterruptedException[^)]*\)\s*\{[^}]*\}", "", text)
         text = re.sub(r"catch\s*\([^)]*InterruptedException[^)]*\)\s*\{[^}]*\}", "", text)
-        text = _replace_thread_blocks(text)
+        text = _strip_thread_calls(text)
         text = re.sub(r"(\S+)\.groups\[(\d+)\](?!\s*!=\s*null)", r"(\1.groups[\2] != null)", text)
 
         if text != orig:
