@@ -342,7 +342,7 @@ def run_ui_common_kmp_compat(upstream_dir: pathlib.Path, patch: Dict) -> None:
         # Fix AtomicBoolean.get() after AtomicBoolean -> Boolean rewrite
         text = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.get\(\)", r"\1", text)
         # Fix StringBuilder.set(index, value) -> sb[index] = value for KMP
-        text = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.set\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)", r"\1[\2] = \3", text)
+        text = re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\.set\(\s*([^,()]+?)\s*\)", r"\1 = \2", text)
 
 
         if text != orig:
