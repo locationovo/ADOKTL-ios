@@ -42,8 +42,8 @@ actual fun httpGetText(url: String, headers: Map<String, String>): String {
     var result = ""
     val sem = dispatch_semaphore_create(0L)
     session.dataTaskWithRequest(
-        request = request,
-        completionHandler = { data: NSData?, _: NSURLResponse?, _: NSError? ->
+        request,
+        { data: NSData?, _: NSURLResponse?, _: NSError? ->
             val bytes = data?.toByteArray()
             if (bytes != null && bytes.isNotEmpty()) {
                 result = bytes.decodeToString()
