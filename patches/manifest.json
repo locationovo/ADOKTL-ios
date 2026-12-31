@@ -1,0 +1,51 @@
+{
+  "patches": [
+    {
+      "id": "ios-overlays-sync",
+      "description": "Sync iOS source overlays into upstream <module>/src/iosMain and check expect/actual coverage",
+      "min_tag": null,
+      "max_tag": null,
+      "required": false,
+      "type": "overlay_sync",
+      "modules": [
+        "core",
+        "ui"
+      ]
+    },
+    {
+      "id": "kmp-iosarm64-targets-and-sourcesets",
+      "description": "Add iosArm64() target and iosMain / iosArm64Main sourceSets into module build.gradle.kts",
+      "min_tag": null,
+      "max_tag": null,
+      "required": true,
+      "type": "gradle_ios_targets",
+      "modules": [
+        "core",
+        "render",
+        "ui"
+      ]
+    },
+    {
+      "id": "export-ui-framework",
+      "description": "Export :core and :render from :ui framework binary as ADOKTL.framework",
+      "min_tag": null,
+      "max_tag": null,
+      "required": true,
+      "type": "gradle_export_ui_framework",
+      "module": "ui",
+      "base_name": "ADOKTL",
+      "exports": [
+        ":core",
+        ":render"
+      ]
+    },
+    {
+      "id": "ui-common-kmp-compat",
+      "description": "Replace JVM-only Thread/AtomicBoolean/java references in ui commonMain screens for KMP compilation",
+      "min_tag": null,
+      "max_tag": null,
+      "required": true,
+      "type": "ui_common_kmp_compat"
+    }
+  ]
+}

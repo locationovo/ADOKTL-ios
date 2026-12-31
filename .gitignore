@@ -1,0 +1,17 @@
+# Build & prebuilt artifacts
+build/
+prebuilt/
+*.ipa
+*.xcarchive
+*.dSYM/
+
+# macOS / iOS / editor artifacts
+.DS_Store
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+xcuserdata/
+*.xcuserstate
+.cache/
